@@ -20,7 +20,7 @@ import { isHigherManagement } from "@/lib/permissions";
 import { STICKERS } from "@/lib/emoji";
 import { uploadBlob, uploadFile } from "@/lib/upload";
 import { cn } from "@/lib/utils";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router";
 import {
@@ -141,6 +141,14 @@ export function MessageComposer({
   const { user } = useAuth();
   const send = useMutation(api.messages.send);
   const edit = useMutation(api.messages.edit);
+  const fetchTitle = useAction(api.linkTitle.title);
+  // a link becomes [quick name](url) at once; the page's own title replaces the quick name when it arrives
+  const nameLink = (url: string, quick: string) => {
+    fetchTitle({ url }).then((t) => {
+      const name = t.replace(/[[\]\n]/g, "").trim();
+      if (name && name !== quick) setText((cur) => cur.replace(`[${quick}](${url})`, `[${name}](${url})`));
+    }).catch(() => {});
+  };
   const setTopic = useMutation(api.conversations.setTopic);
   const addMembers = useMutation(api.conversations.addMembers);
   const leave = useMutation(api.conversations.leaveConversation);
@@ -666,7 +674,19 @@ export function MessageComposer({
         <Textarea
           value={text}
           onChange={(e) => {
-            const v = e.target.value;
+            let v = e.target.value;
+            // a link typed by hand becomes a named link once a space follows it
+            const at = e.target.selectionStart ?? v.length;
+            const typed = v.slice(0, at).match(/(^|[\s(])(https?:\/\/[^\s<>"()[\]]+?)([.,!?;:'")\]]*)\s$/i);
+            if (typed && v.length === text.length + 1 && typed[2].length > 11) {
+              const url = typed[2], quick = linkName(url);
+              const start = at - 1 - typed[3].length - url.length;
+              v = v.slice(0, start) + `[${quick}](${url})` + v.slice(start + url.length);
+              const caret = at + quick.length + 4;
+              const box = e.target;
+              requestAnimationFrame(() => box.setSelectionRange(caret, caret));
+              nameLink(url, quick);
+            }
             setText(v);
             analyzeText(v);
             onTyping(true);
@@ -705,7 +725,9 @@ export function MessageComposer({
             const start = box.selectionStart ?? text.length;
             const end = box.selectionEnd ?? start;
             const picked = text.slice(start, end).trim().replace(/[[\]\n]/g, "");
-            const link = `[${picked || linkName(url)}](${url})${picked ? "" : " "}`;
+            const quick = linkName(url);
+            const link = `[${picked || quick}](${url})${picked ? "" : " "}`;
+            if (!picked) nameLink(url, quick);
             const v = text.slice(0, start) + link + text.slice(end);
             setText(v);
             analyzeText(v);

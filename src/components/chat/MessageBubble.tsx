@@ -2,7 +2,7 @@ import { api } from "@/convex/_generated/api";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
-import { displayName, formatBytes, formatTime } from "@/lib/format";
+import { displayName, formatBytes, formatTime, linkName } from "@/lib/format";
 import { QUICK_REACTIONS } from "@/lib/emoji";
 import { cn } from "@/lib/utils";
 import { useMutation } from "convex/react";
@@ -235,11 +235,12 @@ function renderInline(text: string, mentions: Mentions = null): React.ReactNode[
         <span key={i}>
         <a
           href={/^www\./i.test(url) ? "https://" + url : url}
+          title={url}
           target="_blank"
           rel="noopener noreferrer"
           className="[overflow-wrap:anywhere] text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
         >
-          {url}
+          {/^https?:\/\//i.test(url) ? linkName(url) : url}
         </a>
         {tail}
         </span>
