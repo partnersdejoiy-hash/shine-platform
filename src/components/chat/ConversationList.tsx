@@ -3,7 +3,7 @@ import { GroupAvatar } from "@/components/chat/GroupAvatar";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { displayName, formatTime, timeAgo } from "@/lib/format";
+import { displayName, formatTime, plainLinks, timeAgo } from "@/lib/format";
 import { effectiveStatus, isOnline, type PresenceLike } from "@/lib/presence";
 import { cn } from "@/lib/utils";
 import { toneFor } from "@/lib/tone";
@@ -372,5 +372,5 @@ function previewText(item: ConversationItem): string {
   if (lm.kind === "file") return "📎 Shared a file";
   if (lm.kind === "voice") return "🎤 Voice message";
   if (lm.kind === "poll") return "📊 New poll";
-  return lm.body;
+  return plainLinks(lm.body);
 }

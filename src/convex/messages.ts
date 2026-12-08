@@ -45,6 +45,7 @@ export async function notifyMembers(
     .withIndex("by_conversation", (q) => q.eq("conversationId", conversation._id))
     .collect();
   const now = Date.now();
+  body = body?.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1"); // named links show just their name
   for (const m of members) {
     if (m.userId === senderId) continue;
     if (m.isMuted) continue;

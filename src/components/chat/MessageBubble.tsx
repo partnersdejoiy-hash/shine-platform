@@ -158,7 +158,7 @@ function renderInline(text: string, mentions: Mentions = null): React.ReactNode[
   // without a list of people, a mention is one word ("@joi"), never the rest of the sentence
   const mention = mentions ? mentions.pattern.source.slice(1, -1) : "@[\\w][\\w.-]*";
   // emails come before mentions, so "test@corp.dejoiy.com" stays one email and never a "@corp" mention
-  const parts = text.split(new RegExp("(`[^`]+`|\\*\\*[^*]+\\*\\*|\\*[^*]+\\*|(?:https?:\\/\\/|www\\.)[^\\s<]+|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|" + mention + ")", mentions ? "gi" : "g"));
+  const parts = text.split(new RegExp("(`[^`]+`|\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^\\s)]+\\)|\\*\\*[^*]+\\*\\*|\\*[^*]+\\*|(?:https?:\\/\\/|www\\.)[^\\s<]+|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|" + mention + ")", mentions ? "gi" : "g"));
   return parts.map((part, i) => {
     if (part.startsWith("@") && part.length > 1) {
       const person = mentions?.byName.get(part.slice(1).toLowerCase());
@@ -202,6 +202,22 @@ function renderInline(text: string, mentions: Mentions = null): React.ReactNode[
         <em key={i} className="italic">
           {part.slice(1, -1)}
         </em>
+      );
+    }
+    // a pasted link shows its name: [Claude](https://claude.ai)
+    const named = part.match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (named) {
+      return (
+        <a
+          key={i}
+          href={named[2]}
+          title={named[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="[overflow-wrap:anywhere] text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+        >
+          {named[1]}
+        </a>
       );
     }
     if (/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(part)) {

@@ -109,3 +109,19 @@ export function isSameDay(a: number, b: number): boolean {
   const db = new Date(b);
   return da.toDateString() === db.toDateString();
 }
+
+/** A site's name from its address: claude.ai → "Claude", www.dejoiy.co.in → "Dejoiy", docs.google.com → "Google". */
+export function linkName(url: string): string {
+  try {
+    const parts = new URL(url).hostname.replace(/^www\./, "").split(".");
+    let i = parts.length - 2;
+    if (i > 0 && parts[parts.length - 1].length === 2 && /^(co|com|org|net|gov|ac|edu|nic)$/.test(parts[i])) i--; // dejoiy.co.in, bbc.co.uk
+    const n = parts[Math.max(i, 0)] || url;
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  } catch {
+    return url;
+  }
+}
+
+/** "[Claude](https://claude.ai)" → "Claude", for previews and notifications that show plain text. */
+export const plainLinks = (text: string) => text.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1");

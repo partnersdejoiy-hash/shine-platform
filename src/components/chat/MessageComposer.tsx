@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { linkName } from "@/lib/format";
 import { useAuth } from "@/hooks/use-auth";
 import { isHigherManagement } from "@/lib/permissions";
 import { STICKERS } from "@/lib/emoji";
@@ -694,7 +695,21 @@ export function MessageComposer({
             if (files.length > 0) {
               e.preventDefault();
               handleFiles(files);
+              return;
             }
+            // a pasted link becomes a named link: https://claude.ai → [Claude](https://claude.ai), shown as "Claude"
+            const url = (e.clipboardData?.getData("text/plain") ?? "").trim();
+            if (!/^https?:\/\/[^\s<>"()[\]]+$/i.test(url)) return;
+            e.preventDefault();
+            const box = e.currentTarget;
+            const start = box.selectionStart ?? text.length;
+            const end = box.selectionEnd ?? start;
+            const picked = text.slice(start, end).trim().replace(/[[\]\n]/g, "");
+            const link = `[${picked || linkName(url)}](${url})${picked ? "" : " "}`;
+            const v = text.slice(0, start) + link + text.slice(end);
+            setText(v);
+            analyzeText(v);
+            requestAnimationFrame(() => box.setSelectionRange(start + link.length, start + link.length));
           }}
           onKeyDown={(e) => {
             if (mentionOpen && mentionListLength > 0) {
