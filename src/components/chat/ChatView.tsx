@@ -320,7 +320,11 @@ export function ChatView({
         [
           isOnline(otherPresence)
             ? presenceLabel(otherPresence)
-            : `Last seen ${other?.lastSeen ? new Date(other.lastSeen).toLocaleString() : "recently"}`,
+            : (() => {
+                // the presence row has the exact last beat; lastSeen on the profile is only kept to 10 minutes
+                const at = Math.max(other?.lastSeen ?? 0, (otherPresence as { updatedAt?: number } | null)?.updatedAt ?? 0);
+                return `Last seen ${at ? new Date(at).toLocaleString() : "recently"}`;
+              })(),
           otherPresence?.customStatus || other.customStatus,
         ]
           .filter(Boolean)

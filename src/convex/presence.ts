@@ -32,9 +32,14 @@ export async function beat(ctx: MutationCtx, user: Doc<"users">, idle: boolean) 
   }
   const status = statusFor(user.presenceChoice, idle);
   const row = await ctx.db.query("presence").withIndex("by_user", (q) => q.eq("userId", user._id)).unique();
-  if (row) await ctx.db.patch(row._id, { status, updatedAt: now, customStatus: user.customStatus });
-  else await ctx.db.insert("presence", { userId: user._id, status, updatedAt: now, customStatus: user.customStatus });
-  await ctx.db.patch(user._id, { lastSeen: now });
+  // Every open tab of Shine and Dejoiy Mail beats each minute. Writing on every beat made all those tabs
+  // collide on one record and re-ran every screen that reads people (100% CPU, Shine stuck loading).
+  // So: write the presence row only when something changed or it is getting old, and lastSeen at most every 10 minutes.
+  if (!row) await ctx.db.insert("presence", { userId: user._id, status, updatedAt: now, customStatus: user.customStatus });
+  else if (row.status !== status || row.customStatus !== user.customStatus || now - row.updatedAt > 45_000) {
+    await ctx.db.patch(row._id, { status, updatedAt: now, customStatus: user.customStatus });
+  }
+  if (!user.lastSeen || now - user.lastSeen > 10 * 60_000) await ctx.db.patch(user._id, { lastSeen: now });
   return status;
 }
 
