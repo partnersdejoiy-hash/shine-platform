@@ -224,6 +224,50 @@ export const create = mutation({
   },
 });
 
+/**
+ * "Meet now" from a group chat or channel, as in Teams: a meeting starts at once, everyone in the chat is
+ * invited, and a Join link is posted in the chat. Returns the meeting to open.
+ */
+export const meetNow = mutation({
+  args: { conversationId: v.id("conversations"), video: v.optional(v.boolean()) },
+  handler: async (ctx, { conversationId, video }) => {
+    const me = await getCurrentUser(ctx);
+    if (!me) throw new ConvexError("Sign in again.");
+    const conv = await ctx.db.get(conversationId);
+    const mine = conv
+      ? await ctx.db.query("conversationMembers").withIndex("by_user_conv", (q) => q.eq("userId", me._id).eq("conversationId", conversationId)).unique()
+      : null;
+    if (!conv || !mine || conv.isMeeting) throw new ConvexError("You can only start a meeting in a chat you're in.");
+    const members = await ctx.db.query("conversationMembers").withIndex("by_conversation", (q) => q.eq("conversationId", conversationId)).collect();
+    const emails: string[] = [];
+    for (const m of members.slice(0, 300)) {
+      if (m.userId === me._id) continue;
+      const u = await ctx.db.get(m.userId);
+      if (u?.email && !u.isAnonymous && u.isActive !== false && u.source !== "joi") emails.push(u.email);
+    }
+    const where = conv.kind === "channel" ? conv.name : conv.name || "chat";
+    const now = Date.now();
+    const made = await createMeeting(ctx, me, {
+      title: `Meet now: ${where}`.slice(0, 120),
+      orgId: conv.orgId,
+      startTime: now,
+      endTime: now + 60 * 60_000,
+      inviteEmails: emails,
+      openToEveryone: false,
+    });
+    const base = (process.env.MEET_URL ?? "https://meet.dejoiy.com").replace(/\/+$/, "");
+    await ctx.db.insert("messages", {
+      conversationId,
+      senderId: me._id,
+      kind: "text",
+      body: `${video === false ? "📞" : "📹"} ${me.name ?? "Someone"} started a meeting · [Join the meeting](${base}/meet/${made.meetingId})`,
+      createdAt: now,
+    });
+    await ctx.db.patch(conversationId, { lastMessageAt: now });
+    return made.meetingId;
+  },
+});
+
 /** "Add Shine meeting" from a Dejoiy Mail calendar event: a room for that event (the mail calendar sends the invites). */
 export const createFromMail = internalMutation({
   args: { hostEmail: v.string(), ...createArgs },

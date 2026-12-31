@@ -216,13 +216,13 @@ export function AppShell() {
 
       {/* ===== DESKTOP APP RAIL (Teams-style: icon over its name) ===== */}
       <nav aria-label="Shine" className={embed ? "hidden" : "hidden md:flex h-full w-[76px] shrink-0 flex-col items-center border-r border-border shine-rail"}>
-        <div className="flex shrink-0 items-center py-3">
+        <div className="flex shrink-0 items-center py-2.5">
           <button onClick={() => navigate("/app/chats")} className="transition-transform hover:scale-105" aria-label="Shine">
             <ShineLogo size={38} showWordmark={false} />
           </button>
         </div>
 
-        <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5 pb-2 no-scrollbar">
+        <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto px-1.5 pb-2 no-scrollbar">
           {filteredNav.map((n) => (
             <RailButton key={n.to} item={n} active={n.match(location.pathname)} badge={badgeFor(n.to)} onClick={() => navigate(n.to)} />
           ))}
@@ -246,7 +246,7 @@ export function AppShell() {
         </div>
 
         {/* Fixed bottom section: Joi + you */}
-        <div className="flex shrink-0 flex-col items-center gap-2.5 border-t border-border/50 py-3">
+        <div className="flex shrink-0 flex-col items-center gap-2 border-t border-border/50 py-2.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <button onClick={askJoi} className="rounded-full transition-transform hover:scale-105 active:scale-95" aria-label="Ask Joi">
@@ -469,13 +469,13 @@ const RailButton = forwardRef<
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group relative flex w-full shrink-0 flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] leading-none transition-colors",
+        "group relative flex w-full shrink-0 flex-col items-center gap-[3px] rounded-xl py-1 text-[11px] leading-none transition-colors",
         active ? "font-bold text-foreground" : "text-muted-foreground hover:text-foreground",
       )}
     >
       <span
         className={cn(
-          "relative grid h-9 w-12 place-items-center rounded-2xl border-2 transition-[background-color,box-shadow,transform] duration-150 group-active:translate-x-px group-active:translate-y-px",
+          "relative grid h-8 w-12 place-items-center rounded-2xl border-2 transition-[background-color,box-shadow,transform] duration-150 group-active:translate-x-px group-active:translate-y-px",
           active
             ? "border-[var(--sticker-border)] bg-primary text-primary-foreground shadow-[2px_2px_0_var(--sticker-shadow)]"
             : "border-transparent group-hover:bg-accent",

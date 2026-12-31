@@ -93,6 +93,7 @@ export function ChatView({
   const company = useQuery(api.users.directory);
   const [lookOpen, setLookOpen] = useState(false);
   const startCall = useMutation(api.calls.start);
+  const meetNow = useMutation(api.meetings.meetNow);
 
   const [pages, setPages] = useState<ChatMessage[][]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -335,7 +336,10 @@ export function ChatView({
 
   const handleCall = (kind: "audio" | "video") => {
     if (conversation?.kind !== "chat" || conversation.chatType !== "direct") {
-      toast("Calls are available in direct conversations");
+      // groups and channels: Meet now, as in Teams (everyone here is invited, the Join link goes in the chat)
+      meetNow({ conversationId: conversationId as any, video: kind === "video" })
+        .then((meetingId) => navigate(`/app/meetings/${meetingId}`))
+        .catch((e) => toast(e instanceof Error ? errorMessage(e) : "Couldn't start the meeting"));
       return;
     }
     startCall({ conversationId: conversationId as any, kind })
