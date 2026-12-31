@@ -8,6 +8,8 @@ import { PageErrorBoundary } from "@/components/PageErrorBoundary";
 import { AppShell } from "@/components/app/AppShell";
 import { AppDashboard } from "@/pages/AppDashboard";
 import { AppChats } from "@/pages/AppChats";
+import { AppActivity } from "@/pages/AppActivity";
+import { AppTeams } from "@/pages/AppTeams";
 import { AppMeetings } from "@/pages/AppMeetings";
 import { AppCalendar } from "@/pages/AppCalendar";
 import { AppFiles } from "@/pages/AppFiles";
@@ -294,6 +296,10 @@ createRoot(document.getElementById("root")!).render(
                 }
               >
                 <Route index element={<PageErrorBoundary name="Dashboard"><AppDashboard /></PageErrorBoundary>} />
+                <Route path="activity" element={<PageErrorBoundary name="Activity"><AppActivity /></PageErrorBoundary>} />
+                <Route path="activity/:id" element={<PageErrorBoundary name="Activity"><AppActivity /></PageErrorBoundary>} />
+                <Route path="teams" element={<PageErrorBoundary name="Teams"><AppTeams /></PageErrorBoundary>} />
+                <Route path="teams/:id" element={<PageErrorBoundary name="Teams"><AppTeams /></PageErrorBoundary>} />
                 <Route path="chats" element={<PageErrorBoundary name="Messages"><AppChats /></PageErrorBoundary>} />
                 <Route path="chats/:id" element={<PageErrorBoundary name="Messages"><AppChats /></PageErrorBoundary>} />
                 <Route path="meetings" element={<PageErrorBoundary name="Meetings"><AppMeetings /></PageErrorBoundary>} />

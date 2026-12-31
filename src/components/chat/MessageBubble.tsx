@@ -376,8 +376,8 @@ export function MessageBubble({
       <ActionBtn title="Reply" onClick={() => onReply(message)}>
         <CornerUpLeft className="size-3.5" />
       </ActionBtn>
-      {message.replyCount > 0 && (
-        <ActionBtn title="Thread" onClick={() => onThreadOpen(message)}>
+      {(message.replyCount > 0 || (conversationKind === "channel" && !message.parentId)) && (
+        <ActionBtn title={message.replyCount > 0 ? "Thread" : "Reply in thread"} onClick={() => onThreadOpen(message)}>
           <Send className="size-3.5" />
         </ActionBtn>
       )}
@@ -441,7 +441,8 @@ export function MessageBubble({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
-      className={cn("group relative my-0.5 flex px-4 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:[-webkit-touch-callout:none]", isOwn ? "justify-end" : "justify-start")}
+      // an open action bar sits above the messages around it, so none of them covers its buttons
+      className={cn("group relative my-0.5 flex px-4 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:[-webkit-touch-callout:none]", isOwn ? "justify-end" : "justify-start", menuOpen && "z-30")}
       ref={rowRef}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") setMenuOpen(true); }}
       onPointerLeave={(e) => { if (e.pointerType === "mouse") setMenuOpen(false); }}

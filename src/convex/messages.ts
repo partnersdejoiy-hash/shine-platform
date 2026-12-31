@@ -65,11 +65,12 @@ export async function notifyMembers(
     }
     await ctx.db.insert("notifications", {
       userId: m.userId,
-      kind,
+      kind: isMention ? "mention" : kind,
       title,
       body,
       conversationId: conversation._id,
       link,
+      actorId: senderId as any,
       read: false,
       createdAt: now,
     });

@@ -3,7 +3,7 @@ import { CHAT_PAPER_IDS, CHAT_TONE_IDS } from "../lib/chatLook";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { getCurrentUser, isSuperAdmin, logAudit, safeStorageUrl } from "./users";
+import { getCurrentUser, inOrg, isSuperAdmin, logAudit, safeStorageUrl } from "./users";
 import { roleHasPermission } from "./permissions";
 
 export const list = query({
@@ -22,6 +22,7 @@ export const list = query({
       const conversation = await ctx.db.get(membership.conversationId);
       if (!conversation) continue;
       if (conversation.isMeeting) continue; // meeting chats live in the meeting room
+      if (conversation.teamId) continue; // team channels live in Teams
 
       const memberRows = await ctx.db
         .query("conversationMembers")
@@ -103,7 +104,7 @@ export const totalUnread = query({
     for (const membership of memberships) {
       if (membership.isArchived) continue;
       const conversation = await ctx.db.get(membership.conversationId);
-      if (!conversation || conversation.isMeeting) continue;
+      if (!conversation || conversation.isMeeting || conversation.teamId) continue; // meeting chats and team channels aren't in Chat
       const lastReadAt = Math.max(membership.lastReadAt ?? 0, membership.clearedAt ?? 0);
       const lastMsg = await ctx.db
         .query("messages")
@@ -405,6 +406,11 @@ export const joinChannel = mutation({
       .withIndex("by_user_conv", (q) => q.eq("userId", me._id).eq("conversationId", conversationId))
       .unique();
     if (existing) return conversationId;
+    // only open channels of your own company: never a private chat, group or private channel
+    const conv = await ctx.db.get(conversationId);
+    if (!conv || conv.kind !== "channel" || conv.isPrivate || conv.isMeeting || !conv.orgId || !(await inOrg(ctx, me, conv.orgId))) {
+      throw new ConvexError("This channel can't be joined.");
+    }
     await ctx.db.insert("conversationMembers", {
       conversationId,
       userId: me._id,

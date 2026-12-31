@@ -237,7 +237,9 @@ export function ChatView({
 
   const conversation = detail?.conversation;
   // your newest message: in a group it shows who has read it
-  const lastOwnId = [...messages].reverse().find((m) => isOwn(m, myId) && m.kind !== "system")?._id;
+  // channels, as in Teams: replies live in their post's thread, not in the channel itself
+  const mainMessages = useMemo(() => (conversation?.kind === "channel" ? messages.filter((m) => !m.parentId) : messages), [messages, conversation?.kind]);
+  const lastOwnId = [...mainMessages].reverse().find((m) => isOwn(m, myId) && m.kind !== "system")?._id;
   const members = detail?.members ?? [];
   const other = conversation?.kind === "chat" && conversation.chatType === "direct"
     ? members.find((m) => m._id !== myId)
@@ -541,8 +543,8 @@ export function ChatView({
             </div>
           )}
           <MentionContext.Provider value={mentionValue}>
-          {messages.map((msg, i) => {
-            const prev = messages[i - 1];
+          {mainMessages.map((msg, i) => {
+            const prev = mainMessages[i - 1];
             const showDay = !prev || !isSameDay(prev.createdAt, msg.createdAt);
             // one to one, the name is already at the top of the chat: only groups and channels say who is speaking
             const showHeader =
@@ -594,17 +596,18 @@ export function ChatView({
           initial={{ x: 320 }}
           animate={{ x: 0 }}
           transition={{ type: "spring", damping: 30, stiffness: 300 }}
-          className="hidden w-80 shrink-0 flex-col border-l border-border/70 bg-card md:flex"
+          // phones: the thread covers the chat (back with the cross); computers: beside it
+          className="fixed inset-0 z-50 flex w-full shrink-0 flex-col bg-card pb-[env(safe-area-inset-bottom)] md:static md:z-auto md:w-80 md:border-l md:border-border/70 md:pb-0"
         >
           <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
             <span className="text-sm font-semibold">Thread</span>
-            <Button variant="ghost" size="icon-sm" onClick={() => setThread(null)}>
+            <Button variant="ghost" size="icon-sm" onClick={() => setThread(null)} aria-label="Close thread">
               <X className="size-4" />
             </Button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             <MessageBubble
-              message={thread}
+              message={messages.find((m) => m._id === thread._id) ?? thread}
               isOwn={isOwn(thread, myId)}
               showHeader
               conversationKind={conversation.kind}
@@ -620,7 +623,8 @@ export function ChatView({
             {threadReplies.map((m) => (
               <MessageBubble
                 key={m._id}
-                message={m}
+                // inside the thread every reply answers the post above: no quote of it on each one
+                message={{ ...m, replyTo: undefined, parentId: undefined }}
                 isOwn={isOwn(m, myId)}
                 showHeader
                 conversationKind={conversation.kind}

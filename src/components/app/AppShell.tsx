@@ -1,7 +1,6 @@
 import { api } from "@/convex/_generated/api";
 import { CallOverlay } from "@/components/app/CallOverlay";
 import { CommandPalette } from "@/components/app/CommandPalette";
-import { NotificationsPopover } from "@/components/app/NotificationsPopover";
 import { PolicyAckGate } from "@/components/chat/PolicyAckGate";
 import { ShineAIDrawer } from "@/components/app/ShineAIDrawer";
 import { ShineMark, ShineLogo } from "@/components/ShineLogo";
@@ -29,7 +28,8 @@ import { isEmbedded, tellMail } from "@/lib/embed";
 import { JOI_AVATAR, openJoi } from "@/lib/joi";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { PanelLeftClose, PanelLeftOpen,
+import {
+  Bell,
   IdCard as IdCardIcon,
   Building2,
   CalendarDays,
@@ -46,41 +46,43 @@ import { PanelLeftClose, PanelLeftOpen,
   ShieldCheck,
   Ticket,
   Users,
+  UsersRound,
   Video,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
-const NAV = [
-  { to: "/app", icon: LayoutDashboard, label: "Home", match: (p: string) => p === "/app" },
-  { to: "/app/chats", icon: MessagesSquare, label: "Messages", match: (p: string) => p.startsWith("/app/chats") },
-  { to: "/app/meetings", icon: Video, label: "Meetings", match: (p: string) => p.startsWith("/app/meetings") },
-  { to: "/app/calendar", icon: CalendarDays, label: "Calendar", match: (p: string) => p.startsWith("/app/calendar") },
-  { to: "/app/files", icon: FileStack, label: "Files", match: (p: string) => p.startsWith("/app/files") },
-  { to: "/app/tasks", icon: FolderKanban, label: "Tasks", match: (p: string) => p.startsWith("/app/tasks") },
-  { to: "/app/contacts", icon: Users, label: "Contacts", match: (p: string) => p.startsWith("/app/contacts") },
-  { to: "/app/organizations", icon: Building2, label: "Organizations", match: (p: string) => p.startsWith("/app/organizations") },
-  { to: "/app/tickets", icon: Ticket, label: "Access", match: (p: string) => p.startsWith("/app/tickets") },
-  { to: "/app/admin", icon: ShieldCheck, label: "Admin", match: (p: string) => p.startsWith("/app/admin"), adminOnly: true },
-  { to: "/app/design", icon: Palette, label: "Design", match: (p: string) => p.startsWith("/app/design") },
-  { to: "/app/settings", icon: Settings, label: "Settings", match: (p: string) => p.startsWith("/app/settings") },
+type NavItem = { to: string; icon: React.ElementType; label: string; match: (p: string) => boolean; adminOnly?: boolean };
+
+/** The app rail, as in Microsoft Teams: Activity, Chat, Teams, Calendar, Meet, Files, Tasks. */
+const NAV: NavItem[] = [
+  { to: "/app/activity", icon: Bell, label: "Activity", match: (p) => p.startsWith("/app/activity") },
+  { to: "/app/chats", icon: MessagesSquare, label: "Chat", match: (p) => p.startsWith("/app/chats") },
+  { to: "/app/teams", icon: UsersRound, label: "Teams", match: (p) => p.startsWith("/app/teams") },
+  { to: "/app/calendar", icon: CalendarDays, label: "Calendar", match: (p) => p.startsWith("/app/calendar") },
+  { to: "/app/meetings", icon: Video, label: "Meet", match: (p) => p.startsWith("/app/meetings") },
+  { to: "/app/files", icon: FileStack, label: "Files", match: (p) => p.startsWith("/app/files") },
+  { to: "/app/tasks", icon: FolderKanban, label: "Tasks", match: (p) => p.startsWith("/app/tasks") },
 ];
+/** Everything else, behind "More" (the "..." apps button in Teams). */
+const MORE_NAV: NavItem[] = [
+  { to: "/app", icon: LayoutDashboard, label: "Home", match: (p) => p === "/app" },
+  { to: "/app/contacts", icon: Users, label: "Contacts", match: (p) => p.startsWith("/app/contacts") },
+  { to: "/app/organizations", icon: Building2, label: "Organizations", match: (p) => p.startsWith("/app/organizations") },
+  { to: "/app/tickets", icon: Ticket, label: "Access", match: (p) => p.startsWith("/app/tickets") },
+  { to: "/app/admin", icon: ShieldCheck, label: "Admin", match: (p) => p.startsWith("/app/admin"), adminOnly: true },
+  { to: "/app/design", icon: Palette, label: "Design", match: (p) => p.startsWith("/app/design") },
+  { to: "/app/settings", icon: Settings, label: "Settings", match: (p) => p.startsWith("/app/settings") },
+];
+const ALL_NAV = [...NAV, ...MORE_NAV];
 
-/** Items shown on mobile bottom nav (max 5) */
-const MOBILE_NAV = NAV.slice(0, 5);
-/** Extra items hidden behind "More" on mobile */
-const MOBILE_MORE_NAV = NAV.slice(5);
-
+/** Phones: four tabs and More, like the Teams app */
+const MOBILE_NAV = NAV.slice(0, 4);
+const MOBILE_MORE_NAV = [...NAV.slice(4), ...MORE_NAV];
 
 export function AppShell() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  // large screens: the wide menu can be folded to the icon rail; remembered on this device
-  const [rail, setRail] = useState(() => { try { return localStorage.getItem("shine-rail") === "1"; } catch { return false; } });
-  useEffect(() => {
-    if (rail) document.documentElement.dataset.rail = "1"; else delete document.documentElement.dataset.rail;
-    try { localStorage.setItem("shine-rail", rail ? "1" : "0"); } catch { /* private window: the choice lasts until the page closes */ }
-  }, [rail]);
   const location = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -155,7 +157,7 @@ export function AppShell() {
     prevNotif.current = first;
   }, [notifications, user?.notificationPrefs]);
 
-  const active = NAV.find((n) => n.match(location.pathname));
+  const active = ALL_NAV.find((n) => n.match(location.pathname));
   const pageTitle = active?.label ?? "SHINE";
 
   const myPresence = useMemo(
@@ -170,7 +172,8 @@ export function AppShell() {
     user?.role === "super_it" ||
     user?.role === "it";
 
-  const chatMatch = location.pathname.match(/^\/app\/chats\/(.+)/);
+  // a chat open in Chat, Teams or Activity
+  const chatMatch = location.pathname.match(/^\/app\/(?:chats|teams|activity)\/(.+)/);
   const conversationId = chatMatch ? chatMatch[1] : null;
   // phones: an open chat takes the whole screen (its own header and composer), like WhatsApp
   const fullChat = Boolean(conversationId);
@@ -186,13 +189,24 @@ export function AppShell() {
   };
 
   const unread = useQuery(api.conversations.totalUnread);
+  const activityUnread = useQuery(api.notifications.unreadCount);
+  const myTeams = useQuery(api.teamsHub.mine);
+  const teamsUnread = useMemo(() => (myTeams ?? []).reduce((n, t) => n + t.channels.filter((c) => c.unread).length, 0), [myTeams]);
+  const badgeFor = (to: string): { count: number; dot?: boolean } => {
+    if (to === "/app/chats") return { count: unread ?? 0 };
+    if (to === "/app/activity") return { count: activityUnread ?? 0 };
+    if (to === "/app/teams") return { count: 0, dot: teamsUnread > 0 };
+    return { count: 0 };
+  };
+  const [railMoreOpen, setRailMoreOpen] = useState(false);
   // Inside Dejoiy Mail's chat panel: no Shine navigation, and the mail page gets the unread count.
   const embed = useMemo(() => isEmbedded(), []);
   useEffect(() => {
     if (embed && unread !== undefined) tellMail({ type: "shine:unread", count: unread });
   }, [embed, unread]);
 
-  const filteredNav = NAV.filter((n) => !n.adminOnly || isAdmin);
+  const filteredNav = NAV;
+  const filteredMore = MORE_NAV.filter((n) => !n.adminOnly || isAdmin);
   const mobileFilteredNav = MOBILE_NAV.filter((n) => !n.adminOnly || isAdmin);
   const mobileFilteredMore = MOBILE_MORE_NAV.filter((n) => !n.adminOnly || isAdmin);
 
@@ -200,74 +214,39 @@ export function AppShell() {
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <PolicyAckGate />
 
-      {/* ===== DESKTOP NAV RAIL (hidden on mobile & tablet) ===== */}
-      <nav className={embed ? "hidden" : "hidden md:flex h-full w-[68px] lgx:w-[252px] shrink-0 flex-col items-center lgx:items-stretch border-r border-border shine-rail"}>
-        <div className="flex shrink-0 items-center py-3 lgx:px-5 lgx:py-4">
-          <button onClick={() => navigate("/app")} className="transition-transform hover:scale-105" title="Shine">
-            <ShineLogo size={38} showWordmark={false} className="lgx:hidden" />
-            <ShineLogo size={34} className="hidden lgx:flex" />
+      {/* ===== DESKTOP APP RAIL (Teams-style: icon over its name) ===== */}
+      <nav aria-label="Shine" className={embed ? "hidden" : "hidden md:flex h-full w-[76px] shrink-0 flex-col items-center border-r border-border shine-rail"}>
+        <div className="flex shrink-0 items-center py-3">
+          <button onClick={() => navigate("/app/chats")} className="transition-transform hover:scale-105" aria-label="Shine">
+            <ShineLogo size={38} showWordmark={false} />
           </button>
         </div>
-        {/* like Dejoiy Mail's Compose */}
-        <div className="hidden shrink-0 px-4 pb-4 lgx:block">
-          <Button size="lg" className="w-full" onClick={startNewChat}>
-            <PenSquare className="size-4" /> New chat
-          </Button>
-        </div>
 
-        {/* Scrollable nav items — hidden scrollbar, smooth wheel scroll */}
-        <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-1 pb-2 no-scrollbar lgx:items-stretch lgx:gap-0.5 lgx:px-3">
+        <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5 pb-2 no-scrollbar">
           {filteredNav.map((n) => (
-            <Tooltip key={n.to}>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={() => navigate(n.to)}
-                  className={cn(
-                    "relative grid size-11 shrink-0 place-items-center rounded-2xl border-2 transition-[transform,background-color,box-shadow,color] duration-150 active:translate-x-px active:translate-y-px",
-                    "lgx:flex lgx:h-11 lgx:w-full lgx:items-center lgx:justify-start lgx:gap-3.5 lgx:rounded-full lgx:border-0 lgx:px-4 lgx:shadow-none",
-                    n.match(location.pathname)
-                      ? "border-[var(--sticker-border)] bg-primary text-primary-foreground shadow-[3px_3px_0_var(--sticker-shadow)] lgx:font-bold"
-                      : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
-                  )}
-                >
-                  <n.icon className="size-5" />
-                  <span className="hidden text-[15px] lgx:inline">{n.label}</span>
-                  {n.to === "/app/chats" && (unread ?? 0) > 0 && (
-                    <span className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-sidebar bg-foreground px-1 text-[10px] font-bold text-background lgx:static lgx:ml-auto lgx:h-auto lgx:min-w-0 lgx:border-0 lgx:bg-transparent lgx:text-[13px] lgx:text-current">
-                      {unread}
-                    </span>
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right" className="ml-2 lgx:hidden">
-                {n.label}
-              </TooltipContent>
-            </Tooltip>
+            <RailButton key={n.to} item={n} active={n.match(location.pathname)} badge={badgeFor(n.to)} onClick={() => navigate(n.to)} />
           ))}
+          <DropdownMenu open={railMoreOpen} onOpenChange={setRailMoreOpen}>
+            <DropdownMenuTrigger asChild>
+              <RailButton
+                item={{ to: "", icon: MoreHorizontal, label: "More", match: () => false }}
+                active={filteredMore.some((n) => n.match(location.pathname))}
+                badge={{ count: 0 }}
+                onClick={() => setRailMoreOpen(true)}
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="start" className="ml-2 w-56">
+              {filteredMore.map((n) => (
+                <DropdownMenuItem key={n.to} onClick={() => navigate(n.to)} className={cn("cursor-pointer gap-3 py-2", n.match(location.pathname) && "font-semibold text-primary")}>
+                  <n.icon className="size-4" /> {n.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
-        {/* Fixed bottom section: AI + user menu */}
-        <div className="flex shrink-0 flex-col items-center gap-2 border-t border-border/50 pt-2 pb-2 lgx:flex-row lgx:flex-wrap lgx:justify-between lgx:px-4 lgx:pb-4 lgx:pt-3">
-          <div className="hidden w-full items-center gap-2.5 lgx:flex">
-            <ShineMark size={30} />
-            <div className="leading-tight">
-              <div className="text-[13px] font-bold">Dejoiy workspace</div>
-              <div className="text-[11px] text-muted-foreground">Signed in with Dejoiy Mail</div>
-            </div>
-          </div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => setRail((v) => !v)}
-                aria-expanded={!rail}
-                aria-label={rail ? "Open the menu" : "Fold the menu"}
-                className="hidden size-11 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:grid"
-              >
-                {rail ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">{rail ? "Open the menu" : "Fold the menu"}</TooltipContent>
-          </Tooltip>
+        {/* Fixed bottom section: Joi + you */}
+        <div className="flex shrink-0 flex-col items-center gap-2.5 border-t border-border/50 py-3">
           <Tooltip>
             <TooltipTrigger asChild>
               <button onClick={askJoi} className="rounded-full transition-transform hover:scale-105 active:scale-95" aria-label="Ask Joi">
@@ -370,7 +349,6 @@ export function AppShell() {
               <img src={JOI_AVATAR} alt="" className="size-7 rounded-full border-[1.5px] border-[var(--sticker-border)] bg-card object-cover" />
               Joi
             </button>
-            <NotificationsPopover />
           </div>
         </header>
 
@@ -401,11 +379,13 @@ export function AppShell() {
             >
               <span className="relative grid h-7 w-10 place-items-center">
                 <n.icon className="size-[22px]" strokeWidth={n.match(location.pathname) ? 2.4 : 1.9} />
-                {n.to === "/app/chats" && (unread ?? 0) > 0 && (
+                {badgeFor(n.to).count > 0 ? (
                   <span className="absolute -top-1 left-[calc(50%+6px)] grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-card bg-primary px-1 text-[10px] font-bold text-primary-foreground">
-                    {(unread ?? 0) > 99 ? "99+" : unread}
+                    {badgeFor(n.to).count > 99 ? "99+" : badgeFor(n.to).count}
                   </span>
-                )}
+                ) : badgeFor(n.to).dot ? (
+                  <span className="absolute -top-0.5 left-[calc(50%+8px)] size-2.5 rounded-full border-2 border-card bg-primary" />
+                ) : null}
               </span>
               <span className="truncate text-[11px] leading-none">{n.label}</span>
             </button>
@@ -475,3 +455,42 @@ export function AppShell() {
     </div>
   );
 }
+
+/** One app on the rail: its icon over its name; the open app gets Shine's pink sticker. */
+const RailButton = forwardRef<
+  HTMLButtonElement,
+  { item: NavItem; active: boolean; badge: { count: number; dot?: boolean }; onClick: () => void } & React.ButtonHTMLAttributes<HTMLButtonElement>
+>(function RailButton({ item, active, badge, onClick, ...rest }, ref) {
+  const Icon = item.icon;
+  return (
+    <button
+      ref={ref}
+      {...rest}
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "group relative flex w-full shrink-0 flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] leading-none transition-colors",
+        active ? "font-bold text-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <span
+        className={cn(
+          "relative grid h-9 w-12 place-items-center rounded-2xl border-2 transition-[background-color,box-shadow,transform] duration-150 group-active:translate-x-px group-active:translate-y-px",
+          active
+            ? "border-[var(--sticker-border)] bg-primary text-primary-foreground shadow-[2px_2px_0_var(--sticker-shadow)]"
+            : "border-transparent group-hover:bg-accent",
+        )}
+      >
+        <Icon className="size-[20px]" strokeWidth={active ? 2.3 : 1.9} />
+        {badge.count > 0 ? (
+          <span className="absolute -right-2 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-sidebar bg-foreground px-1 text-[10px] font-bold text-background">
+            {badge.count > 99 ? "99+" : badge.count}
+          </span>
+        ) : badge.dot ? (
+          <span className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-sidebar bg-primary" />
+        ) : null}
+      </span>
+      <span className="max-w-full truncate px-0.5">{item.label}</span>
+    </button>
+  );
+});

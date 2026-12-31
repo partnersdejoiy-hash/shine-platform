@@ -573,6 +573,8 @@ const schema = defineSchema(
       body: v.optional(v.string()),
       conversationId: v.optional(v.id("conversations")),
       link: v.optional(v.string()),
+      // who did it (the sender of the message), for the Activity feed's picture
+      actorId: v.optional(v.id("users")),
       read: v.boolean(),
       createdAt: v.number(),
     }).index("by_user", ["userId", "createdAt"]),

@@ -16,7 +16,9 @@ export const list = query({
     for (const n of rows) {
       let conversation = null;
       if (n.conversationId) conversation = await ctx.db.get(n.conversationId);
-      items.push({ ...n, conversation });
+      const a = n.actorId ? await ctx.db.get(n.actorId) : null;
+      const actor = a ? { _id: a._id, name: a.name, email: a.email, image: a.image, avatarUrl: (a as any).avatarUrl } : null;
+      items.push({ ...n, conversation, actor });
     }
     return items;
   },
