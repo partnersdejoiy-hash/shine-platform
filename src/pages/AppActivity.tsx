@@ -2,7 +2,7 @@ import { api } from "@/convex/_generated/api";
 import { ChatView } from "@/components/chat/ChatView";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
-import { timeAgo } from "@/lib/format";
+import { plainText, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery } from "convex/react";
 import { AtSign, Bell, CalendarClock, CheckCheck, Hash, ListTodo, Loader2, MessageSquare, Phone, Ticket, Users } from "lucide-react";
@@ -131,7 +131,7 @@ export function AppActivity() {
                         {n.kind === "mention" && n.conversation && (
                           <span className="block truncate text-xs text-muted-foreground">in {n.conversation.kind === "channel" ? n.conversation.name : n.title}</span>
                         )}
-                        {n.body && <span className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{n.body}</span>}
+                        {n.body && <span className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{plainText(n.body)}</span>}
                       </span>
                     </button>
                   </li>
