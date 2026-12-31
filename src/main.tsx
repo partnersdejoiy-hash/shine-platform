@@ -4,6 +4,8 @@ import { AccentSync } from "@/components/AccentSync";
 import { StartupAnimation } from "@/components/StartupAnimation";
 import { applyStoredAccent } from "@/lib/accent";
 import { RequireAuth } from "@/components/RequireAuth";
+import { ConnectionWatch } from "@/components/ConnectionWatch";
+import { reloadOnce } from "@/lib/recover";
 import { PageErrorBoundary } from "@/components/PageErrorBoundary";
 import { AppShell } from "@/components/app/AppShell";
 import { AppDashboard } from "@/pages/AppDashboard";
@@ -62,6 +64,12 @@ if (typeof window !== "undefined" && window.matchMedia) {
 }
 // Apply the user's stored accent color before first paint.
 applyStoredAccent();
+
+// After an update, a tab opened before it can ask for a page file that is gone: load the new version instead of failing
+window.addEventListener("vite:preloadError", (e) => {
+  e.preventDefault();
+  reloadOnce("app was updated");
+});
 
 // Global error handler — catch errors before React mounts or in async code
 window.addEventListener("error", (e) => {
@@ -263,6 +271,7 @@ createRoot(document.getElementById("root")!).render(
     <ConvexAuthProvider client={convex}>
     <RootErrorBoundary>
       <StartupAnimation />
+      <ConnectionWatch />
       <ToolbarErrorBoundary>
         <VlyToolbar />
       </ToolbarErrorBoundary>

@@ -1,6 +1,7 @@
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { reloadOnce } from "@/lib/recover";
+import { useEffect, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
 
 /**
@@ -11,6 +12,12 @@ import { Navigate, useLocation } from "react-router";
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { isLoading, isAuthenticated, user, signOut } = useAuth();
   const location = useLocation();
+  // signing in never takes this long: the connection is stuck, so start again instead of spinning forever
+  useEffect(() => {
+    if (!isLoading) return;
+    const t = window.setTimeout(() => { if (navigator.onLine) reloadOnce("sign-in stuck loading"); }, 15_000);
+    return () => window.clearTimeout(t);
+  }, [isLoading]);
 
   if (isLoading) {
     return (
