@@ -158,7 +158,7 @@ function renderInline(text: string, mentions: Mentions = null): React.ReactNode[
   // without a list of people, a mention is one word ("@joi"), never the rest of the sentence
   const mention = mentions ? mentions.pattern.source.slice(1, -1) : "@[\\w][\\w.-]*";
   // emails come before mentions, so "test@corp.dejoiy.com" stays one email and never a "@corp" mention
-  const parts = text.split(new RegExp("(`[^`]+`|\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^\\s)]+\\)|\\*\\*[^*]+\\*\\*|\\*[^*]+\\*|(?:https?:\\/\\/|www\\.)[^\\s<]+|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|" + mention + ")", mentions ? "gi" : "g"));
+  const parts = text.split(new RegExp("(`[^`]+`|\\[[^\\]\\n]+\\]\\(https?:\\/\\/[^\\s)]+\\)|\\*\\*[^*]+\\*\\*|~~[^~\\n]+~~|\\*[^*]+\\*|(?:https?:\\/\\/|www\\.)[^\\s<]+|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|" + mention + ")", mentions ? "gi" : "g"));
   return parts.map((part, i) => {
     if (part.startsWith("@") && part.length > 1) {
       const person = mentions?.byName.get(part.slice(1).toLowerCase());
@@ -195,6 +195,13 @@ function renderInline(text: string, mentions: Mentions = null): React.ReactNode[
         <strong key={i} className="font-semibold">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith("~~") && part.endsWith("~~") && part.length > 4) {
+      return (
+        <s key={i} className="opacity-70">
+          {part.slice(2, -2)}
+        </s>
       );
     }
     if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {

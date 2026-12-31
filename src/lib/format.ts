@@ -127,3 +127,13 @@ export function linkName(url: string): string {
 
 /** "[Claude](https://claude.ai)" → "Claude", for previews and notifications that show plain text. */
 export const plainLinks = (text: string) => text.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1");
+
+/** A message as one plain line for previews: no **, *, ~~, `, list or quote markers, links by their name. */
+export const plainText = (text: string) =>
+  plainLinks(text)
+    .replace(/```[\s\S]*?```/g, " code ")
+    .replace(/^\s*(?:[-*>]|\d+\.|#{1,4})\s+/gm, "")
+    .replace(/(\*\*|~~|`)(.+?)\1/g, "$2")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();

@@ -2,7 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
-import { getCurrentUser, isSuperAdmin, logAudit, safeStorageUrl } from "./users";
+import { getCurrentUser, isSuperAdmin, logAudit, safeStorageUrl, sameCompany } from "./users";
 import { canMentionEveryone, domainOf } from "./reach";
 import { maybeAskJoi } from "./joi";
 
@@ -45,7 +45,13 @@ export async function notifyMembers(
     .withIndex("by_conversation", (q) => q.eq("conversationId", conversation._id))
     .collect();
   const now = Date.now();
-  body = body?.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1"); // named links show just their name
+  // notifications are plain text: named links show just their name, and no formatting marks
+  body = body
+    ?.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1")
+    .replace(/^\s*(?:[-*>]|\d+\.|#{1,4})\s+/gm, "")
+    .replace(/(\*\*|~~|`)(.+?)\1/g, "$2")
+    .replace(/\s+/g, " ")
+    .trim();
   for (const m of members) {
     if (m.userId === senderId) continue;
     if (m.isMuted) continue;
@@ -717,15 +723,18 @@ export const globalSearch = query({
 
     const [allUsers, messageHits, fileHits, meetingHits, conversationHits, orgHits] =
       await Promise.all([
-        ctx.db.query("users").take(200),
+        ctx.db.query("users").collect(),
         ctx.db.query("messages").withSearchIndex("search_body", (idx) => idx.search("body", q)).take(150),
         ctx.db.query("files").withSearchIndex("search_name", (idx) => idx.search("name", q)).take(100),
         ctx.db.query("meetings").withSearchIndex("search_title", (idx) => idx.search("title", q)).take(8),
         ctx.db.query("conversations").withSearchIndex("search_name", (idx) => idx.search("name", q)).take(50),
         ctx.db.query("organizations").withSearchIndex("search_name", (idx) => idx.search("name", q)).take(8),
       ]);
+    const me = await ctx.db.get(userId);
+    // people: only your own company's (as in the people list), never everyone on the server
     const userHits = allUsers
-      .filter((u: any) => (u.name ?? "").toLowerCase().includes(q.toLowerCase()))
+      .filter((u: any) => me && !u.isAnonymous && u.isActive !== false && sameCompany(me, u))
+      .filter((u: any) => (u.name ?? "").toLowerCase().includes(q.toLowerCase()) || (u.email ?? "").toLowerCase().startsWith(q.toLowerCase()))
       .slice(0, 8);
 
     // only messages from conversations the user is a member of
@@ -755,8 +764,12 @@ export const globalSearch = query({
     );
     // files: only the user's own, or shared in their conversations; private channels: only for members
     const files = fileHits.filter((f) => f.ownerId === userId || (f.conversationId && convIds.has(f.conversationId))).slice(0, 8);
+    // chats you're in, plus open channels of your own companies (never another company's)
+    const myOrgs = new Set(
+      (await ctx.db.query("organizationMembers").withIndex("by_user", (q) => q.eq("userId", userId)).collect()).map((m) => m.orgId),
+    );
     const visibleConversations = conversationHits
-      .filter((c) => convIds.has(c._id) || ((c as any).chatType !== "direct" && !(c as any).isPrivate))
+      .filter((c) => !c.isMeeting && (convIds.has(c._id) || (c.kind === "channel" && !c.isPrivate && !!c.orgId && myOrgs.has(c.orgId))))
       .slice(0, 8);
     const conversations = await Promise.all(
       visibleConversations.map(async (c) => {

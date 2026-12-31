@@ -32,6 +32,16 @@ import {
   Megaphone,
   MessageSquare,
   Smile,
+  Bold,
+  Italic,
+  Strikethrough,
+  Code,
+  SquareCode,
+  List,
+  ListOrdered,
+  Quote,
+  Heading2,
+  Link2,
   Type,
   UserPlus,
   UserRound,
@@ -162,6 +172,44 @@ export function MessageComposer({
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   const [text, setText] = useState("");
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  // Teams' Format bar: hidden until asked for, remembered on this device
+  const [showFormat, setShowFormat] = useState(() => { try { return localStorage.getItem("shine-format") === "1"; } catch { return false; } });
+  const toggleFormat = () => setShowFormat((v) => { try { localStorage.setItem("shine-format", v ? "0" : "1"); } catch { /* private window */ } return !v; });
+  /** Puts markers around the selection (or the caret) and keeps the words selected. */
+  const wrap = (before: string, after = before) => {
+    const el = boxRef.current; if (!el) return;
+    // read the box itself: it is always up to date, even mid-typing
+    const cur = el.value, a = el.selectionStart, b = el.selectionEnd, picked = cur.slice(a, b);
+    const v = cur.slice(0, a) + before + picked + after + cur.slice(b);
+    el.value = v;
+    el.setSelectionRange(a + before.length, b + before.length);
+    setText(v);
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + before.length, b + before.length); });
+  };
+  /** Starts each selected line with a marker: "- ", "1. " (counting), "> ". */
+  const lines = (marker: string) => {
+    const el = boxRef.current; if (!el) return;
+    const cur = el.value;
+    const a = cur.lastIndexOf("\n", el.selectionStart - 1) + 1;
+    const endNl = cur.indexOf("\n", el.selectionEnd);
+    const b = endNl === -1 ? cur.length : endNl;
+    const block = cur.slice(a, b).split("\n").map((l, i) => (marker === "1. " ? `${i + 1}. ` : marker) + l.replace(/^(\s*([-*>]|\d+\.)\s+)/, "")).join("\n");
+    el.value = cur.slice(0, a) + block + cur.slice(b);
+    el.setSelectionRange(a + block.length, a + block.length);
+    setText(el.value);
+    requestAnimationFrame(() => el.focus());
+  };
+  /** [words](https://) with the address part selected, ready to paste over. */
+  const addLink = () => {
+    const el = boxRef.current; if (!el) return;
+    const cur = el.value, a = el.selectionStart, b = el.selectionEnd, label = cur.slice(a, b) || "link";
+    const v = cur.slice(0, a) + `[${label}](https://)` + cur.slice(b);
+    el.value = v;
+    setText(v);
+    const at = a + label.length + 3;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(at, at + 8); });
+  };
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState<{ name: string; pct: number } | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
@@ -509,6 +557,35 @@ export function MessageComposer({
         </motion.div>
       )}
 
+      {showFormat && (
+        <div role="toolbar" aria-label="Format" className="mb-2 hidden items-center gap-0.5 overflow-x-auto rounded-xl border border-border/80 bg-card p-1 no-scrollbar sm:flex">
+          {([
+            ["Bold (Ctrl+B)", <Bold key="b" className="size-4" />, () => wrap("**")],
+            ["Italic (Ctrl+I)", <Italic key="i" className="size-4" />, () => wrap("*")],
+            ["Strikethrough", <Strikethrough key="s" className="size-4" />, () => wrap("~~")],
+            ["Code", <Code key="c" className="size-4" />, () => wrap("`")],
+            ["Code block", <SquareCode key="cb" className="size-4" />, () => wrap("```\n", "\n```")],
+            ["Bulleted list", <List key="l" className="size-4" />, () => lines("- ")],
+            ["Numbered list", <ListOrdered key="ol" className="size-4" />, () => lines("1. ")],
+            ["Quote", <Quote key="q" className="size-4" />, () => lines("> ")],
+            ["Heading", <Heading2 key="h" className="size-4" />, () => lines("## ")],
+            ["Link (Ctrl+K)", <Link2 key="k" className="size-4" />, addLink],
+          ] as const).map(([label, icon, run]) => (
+            <button
+              key={label}
+              type="button"
+              title={label}
+              aria-label={label}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={run}
+              className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div
         className={cn(
           "relative flex items-end gap-0.5 rounded-[26px] border-[1.5px] bg-card p-1 transition-colors sm:gap-1.5 sm:rounded-[22px] sm:border-2 sm:p-2 sm:shadow-[3px_3px_0_var(--sticker-shadow)]",
@@ -646,6 +723,17 @@ export function MessageComposer({
           </div>
         )}
 
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn("hidden size-9 shrink-0 hover:text-foreground sm:inline-flex", showFormat ? "bg-accent text-foreground" : "text-muted-foreground")}
+          onClick={toggleFormat}
+          title="Format"
+          aria-label="Format"
+          aria-pressed={showFormat}
+        >
+          <Type className="size-[18px]" />
+        </Button>
         <EmojiPicker onPick={(e) => setText((t) => t + e)} />
         <Button
           variant="ghost"
@@ -672,6 +760,7 @@ export function MessageComposer({
         </Button>
 
         <Textarea
+          ref={boxRef}
           value={text}
           onChange={(e) => {
             let v = e.target.value;
@@ -781,6 +870,12 @@ export function MessageComposer({
                 setSlashOpen(false);
                 return;
               }
+            }
+            if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+              const k = e.key.toLowerCase();
+              if (k === "b") { e.preventDefault(); wrap("**"); return; }
+              if (k === "i") { e.preventDefault(); wrap("*"); return; }
+              if (k === "k" && boxRef.current && boxRef.current.selectionStart !== boxRef.current.selectionEnd) { e.preventDefault(); e.stopPropagation(); addLink(); return; }
             }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

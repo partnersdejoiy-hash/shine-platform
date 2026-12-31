@@ -12,7 +12,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { useAuth } from "@/hooks/use-auth";
-import { displayName, formatTime } from "@/lib/format";
+import { displayName, formatTime, plainText } from "@/lib/format";
 import { presenceDotClass } from "@/lib/presence";
 import { cn } from "@/lib/utils";
 import { useQuery } from "convex/react";
@@ -23,6 +23,7 @@ import {
   MessageSquare,
   Users,
   Video,
+  Loader2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
@@ -50,7 +51,8 @@ export function CommandPalette({
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <Command className="rounded-2xl">
+      {/* the server already searched: don't let the box hide its results with its own word filter */}
+      <Command className="rounded-2xl" shouldFilter={false}>
         <CommandInput
           placeholder="Search messages, people, files, meetings, channels…"
           value={q}
@@ -58,9 +60,16 @@ export function CommandPalette({
           className="h-12"
         />
         <CommandList>
-          <CommandEmpty className="py-8 text-sm text-muted-foreground">
-            No results for "{q}"
-          </CommandEmpty>
+          {q.trim().length >= 2 && results === undefined && (
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" /> Searching…
+            </div>
+          )}
+          {q.trim().length >= 2 && results !== undefined && (
+            <CommandEmpty className="py-8 text-center text-sm text-muted-foreground">
+              No results for "{q}"
+            </CommandEmpty>
+          )}
 
           {results && (
             <>
@@ -93,7 +102,7 @@ export function CommandPalette({
                       <CommandItem
                         key={c._id}
                         value={`conv-${c._id}`}
-                        onSelect={() => go(`/app/chats/${c._id}`)}
+                        onSelect={() => go(`/app/${c.teamId ? "teams" : "chats"}/${c._id}`)}
                         className="flex items-center gap-3"
                       >
                         {c.kind === "channel" ? (
@@ -119,7 +128,7 @@ export function CommandPalette({
                       <CommandItem
                         key={m._id}
                         value={`msg-${m._id}`}
-                        onSelect={() => go(`/app/chats/${m.conversationId}`)}
+                        onSelect={() => go(`/app/${m.conversation?.teamId ? "teams" : "chats"}/${m.conversationId}`)}
                         className="flex items-center gap-3"
                       >
                         <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
@@ -132,7 +141,7 @@ export function CommandPalette({
                               in {m.conversation?.kind === "channel" ? `#${m.conversation.name}` : (m.conversation?.name || "chat")}
                             </span>
                           </div>
-                          <p className="truncate text-xs text-muted-foreground">{m.body}</p>
+                          <p className="truncate text-xs text-muted-foreground">{plainText(m.body)}</p>
                         </div>
                       </CommandItem>
                     ))}
