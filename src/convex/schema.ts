@@ -437,6 +437,9 @@ const schema = defineSchema(
       lobbyEnabled: v.optional(v.boolean()),
       // host locked the meeting — no new joiners at all
       locked: v.optional(v.boolean()),
+      // Teams-style shared countdown: everyone sees it run out at the same moment
+      timerEndsAt: v.optional(v.number()),
+      timerLabel: v.optional(v.string()),
       // breakout rooms (id, name, assigned userIds, child meeting once started)
       breakoutRooms: v.optional(
         v.array(

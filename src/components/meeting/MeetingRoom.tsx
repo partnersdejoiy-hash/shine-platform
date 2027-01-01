@@ -25,10 +25,29 @@ import { meetingSiteBase } from "@/pages/MeetHome";
 import { QUICK_REACTIONS } from "@/lib/emoji";
 import { cn } from "@/lib/utils";
 import { ReportDialog } from "@/components/meeting/ReportDialog";
+import {
+  DevicePickers,
+  DeviceSettingsDialog,
+  JoinInfoDialog,
+  LeaveButton,
+  MoreMenu,
+  ReactMenu,
+  TeamsBtn,
+  TimerBadge,
+  TimerDialog,
+  ViewMenu,
+  canPickSpeaker,
+  type StageView,
+} from "@/components/meeting/MeetingMenus";
 import { useMutation, useQuery } from "convex/react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   AudioLines,
+  Info,
+  MoreHorizontal,
+  Pin,
+  Settings2,
+  Timer,
   BarChart3,
   Captions,
   Check,
@@ -46,7 +65,6 @@ import {
   MicOff,
   Minus,
   MonitorUp,
-  PhoneOff,
   Plus,
   Radio,
   ScreenShare,
@@ -117,6 +135,7 @@ export function MeetingRoom() {
   const votePoll = useMutation(api.messages.votePoll);
   const closePoll = useMutation(api.messages.closePoll);
   const logActivity = useMutation(api.meetings.logActivity);
+  const setTimer = useMutation(api.meetings.setTimer);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
@@ -130,12 +149,25 @@ export function MeetingRoom() {
   const [captions, setCaptions] = useState(false);
   const [captionText, setCaptionText] = useState("");
   const [recording, setRecording] = useState(false);
-  const [rightPanel, setRightPanel] = useState<"chat" | "people" | null>("chat");
+  const [rightPanel, setRightPanel] = useState<"chat" | "people" | null>(() =>
+    // phones open straight onto the video; chat is one tap away
+    typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches ? "chat" : null,
+  );
   const [elapsed, setElapsed] = useState(0);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [endedToastShown, setEndedToastShown] = useState(false);
   const [breakoutOpen, setBreakoutOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
+  // Teams-style view and menus
+  const [view, setView] = useState<StageView>("gallery");
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [incomingVideo, setIncomingVideo] = useState(true);
+  const [joinInfoOpen, setJoinInfoOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const [speakerId, setSpeakerId] = useState<string>(() => {
+    try { return localStorage.getItem("shine-speaker") ?? ""; } catch { return ""; }
+  });
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -340,7 +372,7 @@ export function MeetingRoom() {
   useEffect(() => {
     if (requestedJoin && !joined && myParticipant?.status === "active") {
       setJoined(true);
-      setRightPanel(isWebinar ? "chat" : "chat");
+      if (window.matchMedia("(min-width: 640px)").matches) setRightPanel("chat");   // phones open onto the video
     }
   }, [requestedJoin, joined, myParticipant?.status, isWebinar]);
 
@@ -379,7 +411,49 @@ export function MeetingRoom() {
     }
   }, [localStream]);
 
-  const cameraTrack = useMemo(() => localStream?.getVideoTracks()[0] ?? null, [localStream]);
+  // read at the moment of use: a camera switched in Device settings replaces the track in place
+  const cameraTrack = () => localStreamRef.current?.getVideoTracks()[0] ?? null;
+
+  /** Device settings: swap the mic or camera in place (same stream), and send the new track to everyone. */
+  const switchDevice = useCallback(async (kind: "audioinput" | "videoinput", deviceId: string) => {
+    const stream = localStreamRef.current;
+    if (!stream || !deviceId) return;
+    const audio = kind === "audioinput";
+    try {
+      const fresh = await navigator.mediaDevices.getUserMedia(
+        audio
+          ? { audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+          : { video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+      );
+      const next = audio ? fresh.getAudioTracks()[0] : fresh.getVideoTracks()[0];
+      if (!next) return;
+      const old = audio ? stream.getAudioTracks() : stream.getVideoTracks();
+      next.enabled = audio ? micOn : camOn;
+      old.forEach((t) => { stream.removeTrack(t); t.stop(); });
+      stream.addTrack(next);
+      if (audio) rtc.replaceAudioTrack(next);
+      else if (!displayStreamRef.current) rtc.replaceVideoTrack(next);   // while sharing, the screen keeps going out
+      if (!audio && localVideoRef.current && !displayStreamRef.current) {
+        localVideoRef.current.srcObject = stream;
+        localVideoRef.current.play().catch(() => {});
+      }
+      toast(`${audio ? "Microphone" : "Camera"} switched`);
+    } catch {
+      toast(`Couldn't use that ${audio ? "microphone" : "camera"}`);
+    }
+  }, [micOn, camOn, rtc]);
+
+  // the chosen speaker plays every remote voice
+  const pickSpeaker = (deviceId: string) => {
+    setSpeakerId(deviceId);
+    try { localStorage.setItem("shine-speaker", deviceId); } catch { /* private mode */ }
+  };
+  useEffect(() => {
+    if (!canPickSpeaker || !speakerId) return;
+    document.querySelectorAll<HTMLVideoElement>("video[data-remote]").forEach((v) => {
+      (v as any).setSinkId?.(speakerId).catch(() => {});
+    });
+  }, [speakerId, remoteStreams, view]);
 
   // fire-and-forget activity logging for the meeting report
   const track = useCallback((type: string, detailStr?: string) => {
@@ -424,7 +498,7 @@ export function MeetingRoom() {
       setSharing(false);
       track("screen_share_stop");
       if (localVideoRef.current) localVideoRef.current.srcObject = localStream;
-      rtc.replaceVideoTrack(cameraTrack);
+      rtc.replaceVideoTrack(cameraTrack());
       return;
     }
     try {
@@ -443,7 +517,7 @@ export function MeetingRoom() {
         setSharing(false);
         track("screen_share_stop", "auto");
         if (localVideoRef.current) localVideoRef.current.srcObject = localStream;
-        rtc.replaceVideoTrack(cameraTrack);
+        rtc.replaceVideoTrack(cameraTrack());
       };
     } catch {
       /* cancelled */
@@ -857,6 +931,59 @@ export function MeetingRoom() {
   }
 
   // ---- LOBBY ---------------------------------------------------------------
+  // ---- Teams-style menus ----------------------------------------------------
+  const sendReaction = (e: string) => {
+    if (conversationId) sendMsg({ conversationId: conversationId as any, body: e, kind: "text" }).catch(() => {});
+    track("reaction", e);
+  };
+  const timerRunning = !!meeting.timerEndsAt;   // stopping an ended timer clears its "Time's up" too
+  const moreTiles = [
+    ...(canManage && !isChildRoom ? [{ icon: <Timer className="size-5" />, label: "Timer", checked: timerRunning, onClick: () => setTimerOpen(true) }] : []),
+    { icon: <Captions className="size-5" />, label: "Captions", checked: captions, onClick: toggleCaptions },
+    ...(isHost && !isChildRoom ? [{ icon: <Radio className={cn("size-5", recording && "text-rose-400")} />, label: recording ? "Stop rec" : "Record", checked: recording, onClick: toggleRecord }] : []),
+  ];
+  const moreItems = [
+    ...(canManage && !isChildRoom
+      ? [
+          { icon: <BarChart3 className="size-4" />, label: "Create a poll", onClick: () => setPollOpen(true) },
+          { icon: <LayoutGrid className="size-4" />, label: "Breakout rooms", onClick: () => setBreakoutOpen(true) },
+          { icon: <FileSpreadsheet className="size-4" />, label: "Meeting report (Excel)", onClick: () => setReportOpen(true) },
+        ]
+      : []),
+    { icon: <Info className="size-4" />, label: "Join info", onClick: () => setJoinInfoOpen(true), sep: canManage && !isChildRoom },
+    ...(!isViewer ? [{ icon: <Settings2 className="size-4" />, label: "Device settings", onClick: () => setSettingsOpen(true) }] : []),
+  ];
+  const menus = (
+    <>
+      <JoinInfoDialog
+        open={joinInfoOpen}
+        onOpenChange={setJoinInfoOpen}
+        link={meetingUrl(meetingSiteBase(), meeting)}
+        code={meeting.roomCode}
+        title={meeting.title}
+      />
+      <DeviceSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        stream={localStream}
+        speakerId={speakerId}
+        onPick={switchDevice}
+        onSpeaker={pickSpeaker}
+      />
+      <TimerDialog
+        open={timerOpen}
+        onOpenChange={setTimerOpen}
+        running={timerRunning}
+        onStart={(minutes, label) => {
+          if (id) setTimer({ meetingId: id as any, minutes, label }).then(() => setTimerOpen(false), (e) => toast(errorMessage(e)));
+        }}
+        onStop={() => {
+          if (id) setTimer({ meetingId: id as any, minutes: 0 }).then(() => setTimerOpen(false), (e) => toast(errorMessage(e)));
+        }}
+      />
+    </>
+  );
+
   if (!joined) {
     return (
       <div className="relative grid min-h-screen place-items-center overflow-hidden bg-background p-4">
@@ -942,6 +1069,9 @@ export function MeetingRoom() {
                     {mediaError}
                   </p>
                 )}
+                {!isViewer && localStream && (
+                  <DevicePickers stream={localStream} speakerId={speakerId} onPick={switchDevice} onSpeaker={pickSpeaker} />
+                )}
                 <div className="text-sm text-muted-foreground">
                   {meeting.password ? "This meeting is protected by a password." : "No password required for this meeting."}
                 </div>
@@ -1004,8 +1134,86 @@ export function MeetingRoom() {
   // ---- IN MEETING -----------------------------------------------------------
   return (
     <div className="relative flex h-svh flex-col overflow-hidden bg-[#050505] text-white">
-      {/* top bar */}
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4">
+      {/* Teams-style toolbar (computer and tablet) */}
+      <div className="hidden h-16 shrink-0 items-center gap-2 border-b border-white/10 px-3 sm:flex">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="flex items-center gap-1.5 rounded-md bg-white/10 px-2 py-1 text-xs tabular-nums text-white/80" title="Time in this meeting">
+            <span className="inline-block size-1.5 animate-pulse rounded-full bg-rose-400" />
+            {formatDuration(elapsed)}
+          </span>
+          <TimerBadge endsAt={meeting.timerEndsAt} label={meeting.timerLabel} />
+          <span className="hidden truncate text-sm font-semibold lg:inline">{meeting.title}</span>
+          {recording && (
+            <span className="flex items-center gap-1 text-xs text-rose-400">
+              <Radio className="size-3 animate-pulse" /> REC
+            </span>
+          )}
+          {anyReconnecting && (
+            <span className="flex items-center gap-1 text-xs text-amber-300">
+              <WifiOff className="size-3 animate-pulse" /> Reconnecting…
+            </span>
+          )}
+          {isChildRoom && (
+            <Button size="sm" className="h-7 gap-1 rounded-lg bg-primary px-2.5 text-[11px] text-primary-foreground hover:bg-primary/90" onClick={handleReturnToMain}>
+              <Users className="size-3" /> Return to main meeting
+            </Button>
+          )}
+          {!isChildRoom && breakoutsActive && stayInMainRef.current && myBreakout?.childMeetingId && (
+            <Button size="sm" className="h-7 gap-1 rounded-lg bg-amber-400 px-2.5 text-[11px] font-semibold text-black hover:bg-amber-300" onClick={handleRejoinBreakout}>
+              <LayoutGrid className="size-3" /> Rejoin my breakout
+            </Button>
+          )}
+        </div>
+        <div className="flex items-center gap-0.5">
+          <TeamsBtn icon={<MessageSquare className="size-5" />} label="Chat" on={rightPanel === "chat"} onClick={() => setRightPanel((p) => (p === "chat" ? null : "chat"))} />
+          <TeamsBtn
+            icon={
+              <span className="relative">
+                <Users className="size-5" />
+                {waitingParticipants.length > 0 && canManage && (
+                  <span className="absolute -right-2 -top-1.5 grid min-w-4 place-items-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-black">{waitingParticipants.length}</span>
+                )}
+              </span>
+            }
+            label="People"
+            on={rightPanel === "people"}
+            onClick={() => setRightPanel((p) => (p === "people" ? null : "people"))}
+          />
+          <ReactMenu handRaised={handRaised} onHand={toggleHand} onReact={sendReaction} />
+          <ViewMenu view={view} setView={setView} incomingVideo={incomingVideo} setIncomingVideo={setIncomingVideo} />
+          <MoreMenu icon={<MoreHorizontal className="size-5" />} tiles={moreTiles} items={moreItems} />
+          <span className="mx-1.5 h-8 w-px bg-white/15" />
+          {!isViewer && (
+            <>
+              <TeamsBtn
+                icon={camOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+                label="Camera"
+                danger={!camOn}
+                onClick={toggleCam}
+                title={camOn ? "Turn camera off (V)" : "Turn camera on (V)"}
+              />
+              <TeamsBtn
+                icon={micOn ? <Mic className="size-5" /> : <MicOff className="size-5" />}
+                label="Mic"
+                danger={!micOn}
+                onClick={toggleMic}
+                title={micOn ? "Mute (M)" : "Unmute (M)"}
+              />
+              <TeamsBtn
+                icon={sharing ? <ScreenShare className="size-5" /> : <MonitorUp className="size-5" />}
+                label={sharing ? "Stop" : "Share"}
+                on={sharing}
+                onClick={toggleShare}
+                title={sharing ? "Stop sharing" : "Share screen (S)"}
+              />
+            </>
+          )}
+          <LeaveButton label={isChildRoom ? "Return" : "Leave"} onLeave={handleLeave} onEnd={isHost && !isChildRoom ? handleEnd : undefined} />
+        </div>
+      </div>
+
+      {/* top bar (phones) */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 sm:hidden">
         <div className="flex min-w-0 items-center gap-2">
           {isWebinar && (
             <Badge className="bg-amber-400/15 text-amber-300 hover:bg-amber-400/15">Webinar</Badge>
@@ -1020,6 +1228,7 @@ export function MeetingRoom() {
             <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-rose-400" />
             {formatDuration(elapsed)}
           </Badge>
+          <TimerBadge endsAt={meeting.timerEndsAt} label={meeting.timerLabel} />
         </div>
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-white/50">
           {/* connection quality */}
@@ -1066,26 +1275,8 @@ export function MeetingRoom() {
       <div className="flex min-h-0 flex-1">
         {/* video stage */}
         <div className="relative min-w-0 flex-1">
-          <div
-            className={cn(
-              "grid h-full gap-2 p-3",
-              peerIds.length === 0 ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2",
-            )}
-          >
-            {/* remote tiles */}
-            {peerIds.map((pid) => {
-              const p = activeParticipants.find((pp) => pp.user._id === pid);
-              return (
-                <RemoteTile
-                  key={pid}
-                  pid={pid}
-                  participant={p}
-                  stream={remoteStreams[pid]}
-                  state={peerStates[pid] ?? "connecting"}
-                />
-              );
-            })}
-            {/* self tile */}
+          {(() => {
+            const selfTile = (
             <div className="relative aspect-video overflow-hidden rounded-2xl border border-white/10 bg-black/60">
               {localStream ? (
                 <video ref={bindLocalVideo} autoPlay playsInline muted className="h-full w-full object-cover" />
@@ -1120,7 +1311,51 @@ export function MeetingRoom() {
                 </span>
               )}
             </div>
-          </div>
+            );
+            const tile = (pid: string) => {
+              const p = activeParticipants.find((pp) => pp.user._id === pid);
+              return (
+                <RemoteTile
+                  key={pid}
+                  pid={pid}
+                  participant={p}
+                  stream={remoteStreams[pid]}
+                  state={peerStates[pid] ?? "connecting"}
+                  hideVideo={!incomingVideo}
+                  pinned={pinned === pid}
+                  onPin={() => setPinned((x) => (x === pid ? null : pid))}
+                />
+              );
+            };
+            // Speaker view: the pinned person (or whoever raised a hand, else the first) large, everyone else in a strip
+            if (view === "speaker" && peerIds.length > 0) {
+              const lead =
+                (pinned && peerIds.includes(pinned as any) && pinned) ||
+                peerIds.find((pid) => activeParticipants.find((pp) => pp.user._id === pid)?.hasRaisedHand) ||
+                peerIds[0];
+              return (
+                <div className="flex h-full flex-col gap-2 p-3">
+                  <div className="grid min-h-0 flex-1 place-items-center [&>*]:max-h-full [&>*]:w-full">{tile(lead)}</div>
+                  <div className="flex h-24 shrink-0 gap-2 overflow-x-auto sm:h-28 [&>*]:h-full [&>*]:w-auto [&>*]:shrink-0">
+                    {peerIds.filter((pid) => pid !== lead).map(tile)}
+                    {selfTile}
+                  </div>
+                </div>
+              );
+            }
+            const n = peerIds.length + 1;
+            return (
+              <div
+                className={cn(
+                  "grid h-full content-center gap-2 overflow-y-auto p-3",
+                  n === 1 ? "grid-cols-1" : n <= 4 ? "grid-cols-1 md:grid-cols-2" : n <= 9 ? "grid-cols-2 md:grid-cols-3" : "grid-cols-2 md:grid-cols-4",
+                )}
+              >
+                {peerIds.map(tile)}
+                {selfTile}
+              </div>
+            );
+          })()}
 
           {/* captions */}
           {captions && (
@@ -1133,7 +1368,7 @@ export function MeetingRoom() {
         </div>
 
         {/* right panel — desktop */}
-        <div className="hidden w-80 shrink-0 flex-col border-l border-white/10 bg-black/30 sm:flex">
+        <div className={cn("hidden w-80 shrink-0 flex-col border-l border-white/10 bg-black/30", rightPanel && "sm:flex")}>
           <PanelHeader
             panel={rightPanel}
             setPanel={setRightPanel}
@@ -1186,8 +1421,8 @@ export function MeetingRoom() {
         </div>
       </div>
 
-      {/* controls */}
-      <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-white/10 px-2 py-3">
+      {/* controls (phones) */}
+      <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-white/10 px-2 py-3 sm:hidden">
         {!isViewer && (
           <>
             <ControlBtn active={micOn} onClick={toggleMic} title={micOn ? "Mute (M)" : "Unmute (M)"}>
@@ -1209,31 +1444,6 @@ export function MeetingRoom() {
         <ControlBtn active={!handRaised} onClick={toggleHand} title="Raise hand (R)" gold={handRaised}>
           <Hand className="size-5" />
         </ControlBtn>
-        <ControlBtn active={!captions} onClick={toggleCaptions} title="Live captions (C)">
-          <Captions className="size-5" />
-        </ControlBtn>
-        {isHost && !isChildRoom && (
-          <ControlBtn
-            active={!recording}
-            onClick={toggleRecord}
-            title={recording ? "Stop recording" : "Record this meeting"}
-          >
-            <Radio className={cn("size-5", recording && "animate-pulse text-rose-400")} />
-          </ControlBtn>
-        )}
-        {canManage && !isChildRoom && (
-          <>
-            <ControlBtn active={false} onClick={() => setPollOpen(true)} title="Create a poll">
-              <BarChart3 className="size-5" />
-            </ControlBtn>
-            <ControlBtn active={false} onClick={() => setBreakoutOpen(true)} title="Breakout rooms">
-              <LayoutGrid className="size-5" />
-            </ControlBtn>
-            <ControlBtn active={false} onClick={() => setReportOpen(true)} title="Meeting report (Excel)">
-              <FileSpreadsheet className="size-5" />
-            </ControlBtn>
-          </>
-        )}
         <ReactionsPopover
           onPick={(e) => {
             if (conversationId) {
@@ -1241,6 +1451,7 @@ export function MeetingRoom() {
             }
           }}
         />
+        <MoreMenu icon={<MoreHorizontal className="size-5" />} tiles={moreTiles} items={[{ icon: <LayoutGrid className="size-4" />, label: view === "gallery" ? "Speaker view" : "Gallery view", onClick: () => setView(view === "gallery" ? "speaker" : "gallery") }, { icon: <VideoOff className="size-4" />, label: "Turn off incoming video", checked: !incomingVideo, onClick: () => setIncomingVideo(!incomingVideo) }, ...moreItems]} />
         {/* mobile panel toggle */}
         <button
           className="grid size-11 place-items-center rounded-xl bg-white/10 text-white transition-colors hover:bg-white/15 sm:hidden"
@@ -1249,18 +1460,7 @@ export function MeetingRoom() {
         >
           <MessageSquare className="size-5" />
         </button>
-        <Button className="ml-1 gap-2 rounded-xl bg-rose-500 px-4 text-white hover:bg-rose-500" onClick={handleLeave}>
-          <PhoneOff className="size-4" /> {isChildRoom ? "Return" : "Leave"}
-        </Button>
-        {isHost && !isChildRoom && (
-          <Button
-            variant="outline"
-            className="gap-2 rounded-xl border-rose-400/40 text-rose-300 hover:bg-rose-500/10"
-            onClick={handleEnd}
-          >
-            <X className="size-4" /> End for all
-          </Button>
-        )}
+        <LeaveButton label={isChildRoom ? "Return" : "Leave"} onLeave={handleLeave} onEnd={isHost && !isChildRoom ? handleEnd : undefined} />
       </div>
 
       {/* mobile side panel (overlay drawer) */}
@@ -1353,6 +1553,7 @@ export function MeetingRoom() {
         onOpenChange={setPollOpen}
         onCreate={handleCreatePoll}
       />
+      {menus}
       <ReportDialog
         open={reportOpen}
         onOpenChange={setReportOpen}
@@ -1371,7 +1572,13 @@ function RemoteTile({
   participant,
   stream,
   state,
+  hideVideo,
+  pinned,
+  onPin,
 }: {
+  hideVideo?: boolean;
+  pinned?: boolean;
+  onPin?: () => void;
   pid: string;
   participant: { user: any; role?: string; status?: string; hasRaisedHand?: boolean; isMuted?: boolean; isVideoOn?: boolean } | undefined;
   stream?: MediaStream;
@@ -1401,9 +1608,10 @@ function RemoteTile({
   const reconnecting = state === "reconnecting";
 
   return (
-    <div className="relative aspect-video overflow-hidden rounded-2xl border border-white/10 bg-black/60">
-      <video ref={videoRef} autoPlay playsInline className="h-full w-full object-cover" />
-      {showPlaceholder && (
+    <div className={cn("group relative aspect-video overflow-hidden rounded-2xl border bg-black/60", pinned ? "border-primary" : "border-white/10")}>
+      {/* the video element also plays the voice, so "incoming video off" only hides the picture */}
+      <video ref={videoRef} data-remote autoPlay playsInline className={cn("h-full w-full object-cover", hideVideo && "invisible")} />
+      {(showPlaceholder || hideVideo) && (
         <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-zinc-800 to-zinc-950 text-xs text-white/40">
           {participant ? <UserAvatar user={participant.user} size="xl" /> : "Connecting…"}
         </div>
@@ -1455,6 +1663,20 @@ function RemoteTile({
           </span>
         )}
       </div>
+      {onPin && (
+        <button
+          type="button"
+          onClick={onPin}
+          title={pinned ? "Unpin" : "Pin for me"}
+          aria-pressed={!!pinned}
+          className={cn(
+            "absolute left-2 top-2 grid size-7 place-items-center rounded-md backdrop-blur transition-opacity",
+            pinned ? "bg-primary text-primary-foreground" : "bg-black/60 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+          )}
+        >
+          <Pin className="size-3.5" />
+        </button>
+      )}
       {state === "connected" && (
         <span className="absolute right-2 top-2 grid size-5 place-items-center rounded-md bg-emerald-500/20 text-emerald-400">
           <Wifi className="size-3" />

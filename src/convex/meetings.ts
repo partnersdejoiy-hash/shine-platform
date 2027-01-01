@@ -571,6 +571,22 @@ export const setLocked = mutation({
   },
 });
 
+/** Host or co-host starts (minutes > 0) or stops (0) the shared meeting timer. */
+export const setTimer = mutation({
+  args: { meetingId: v.id("meetings"), minutes: v.number(), label: v.optional(v.string()) },
+  handler: async (ctx, { meetingId, minutes, label }) => {
+    const me = await getCurrentUser(ctx);
+    if (!me) throw new ConvexError("Not authenticated");
+    if (!(await isManager(ctx, meetingId, me._id))) {
+      throw new ConvexError("Only the host or a co-host can set the timer");
+    }
+    if (!(minutes >= 0 && minutes <= 240)) throw new ConvexError("Pick up to 4 hours");
+    await ctx.db.patch(meetingId, minutes
+      ? { timerEndsAt: Date.now() + Math.round(minutes * 60000), timerLabel: (label ?? "").trim().slice(0, 60) || undefined }
+      : { timerEndsAt: undefined, timerLabel: undefined });
+  },
+});
+
 /** Host promotes/demotes a co-host (role moderator). */
 export const setParticipantRole = mutation({
   args: {
