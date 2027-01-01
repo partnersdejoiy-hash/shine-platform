@@ -1,3 +1,4 @@
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import type { CSSProperties } from "react";
 import { api } from "@/convex/_generated/api";
 import { ConversationList, conversationTitle } from "@/components/chat/ConversationList";
@@ -82,7 +83,7 @@ export function ChatView({
 
   const detail = useQuery(api.conversations.detail, { conversationId: conversationId as any });
   const conversations = useQuery(api.conversations.list);
-  const presenceAll = useQuery(api.users.presenceAll);
+  const presenceAll = useSoftQuery(api.users.presenceAll);
   const typing = useQuery(api.conversations.typingIn, { conversationId: conversationId as any });
   const markRead = useMutation(api.conversations.markRead);
   const deleteChat = useMutation(api.conversations.deleteChat);

@@ -1,3 +1,4 @@
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { api } from "@/convex/_generated/api";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Badge } from "@/components/ui/badge";
@@ -71,7 +72,7 @@ export function AppContacts() {
         : colleagues,
     [colleagues, supervisors],
   );
-  const presenceRows = useQuery(api.users.presenceAll);
+  const presenceRows = useSoftQuery(api.users.presenceAll);
   const openDirect = useMutation(api.conversations.openDirectChat);
   const addContact = useMutation(api.contacts.add);
   const toggleFavorite = useMutation(api.contacts.toggleFavorite);

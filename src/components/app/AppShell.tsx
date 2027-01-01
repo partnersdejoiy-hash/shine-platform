@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
+import { useSoftQuery } from "@/hooks/use-soft-query";
+import { QuietBoundary } from "@/components/QuietBoundary";
 import { usePresenceHeartbeat } from "@/hooks/use-presence-heartbeat";
 import { StatusSheet } from "@/components/app/StatusSheet";
 import { IdCard } from "@/components/IdCard";
@@ -101,9 +103,9 @@ export function AppShell() {
   const bootstrapSuperAdmin = useMutation(api.users.bootstrapSuperAdmin);
   const bootstrapDejoiyMembership = useMutation(api.users.bootstrapDejoiyMembership);
   const autoJoinDomains = useMutation(api.orgs.autoJoinByEmailDomain);
-  const presenceAll = useQuery(api.users.presenceAll);
+  const presenceAll = useSoftQuery(api.users.presenceAll);
 
-  const notifications = useQuery(api.notifications.list);
+  const notifications = useSoftQuery(api.notifications.list);
   const prevNotif = useRef<string | null>(null);
 
   usePresenceHeartbeat();
@@ -188,9 +190,9 @@ export function AppShell() {
     navigate("/");
   };
 
-  const unread = useQuery(api.conversations.totalUnread);
-  const activityUnread = useQuery(api.notifications.unreadCount);
-  const myTeams = useQuery(api.teamsHub.mine);
+  const unread = useSoftQuery(api.conversations.totalUnread);
+  const activityUnread = useSoftQuery(api.notifications.unreadCount);
+  const myTeams = useSoftQuery(api.teamsHub.mine);
   const teamsUnread = useMemo(() => (myTeams ?? []).reduce((n, t) => n + t.channels.filter((c) => c.unread).length, 0), [myTeams]);
   const badgeFor = (to: string): { count: number; dot?: boolean } => {
     if (to === "/app/chats") return { count: unread ?? 0 };
@@ -449,9 +451,9 @@ export function AppShell() {
       </Dialog>
 
       {/* GLOBAL OVERLAYS */}
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <ShineAIDrawer open={aiOpen} onOpenChange={setAiOpen} conversationId={conversationId} onChatWithJoi={askJoi} />
-      <CallOverlay />
+      <QuietBoundary name="Search"><CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} /></QuietBoundary>
+      <QuietBoundary name="Joi drawer"><ShineAIDrawer open={aiOpen} onOpenChange={setAiOpen} conversationId={conversationId} onChatWithJoi={askJoi} /></QuietBoundary>
+      <QuietBoundary name="Calls"><CallOverlay /></QuietBoundary>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { api } from "@/convex/_generated/api";
 import { ChatView } from "@/components/chat/ChatView";
 import { ConversationList } from "@/components/chat/ConversationList";
@@ -21,7 +22,7 @@ export function AppChats() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const conversations = useQuery(api.conversations.list);
-  const presenceAll = useQuery(api.users.presenceAll);
+  const presenceAll = useSoftQuery(api.users.presenceAll);
   const people = useQuery(api.users.directory);
   const openDirect = useMutation(api.conversations.openDirectChat);
   const startDirect = async (userId: string) => {

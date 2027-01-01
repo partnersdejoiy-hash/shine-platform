@@ -1,3 +1,4 @@
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import type { CSSProperties } from "react";
 import { api } from "@/convex/_generated/api";
 import { conversationTitle, type ConversationItem } from "@/components/chat/ConversationList";
@@ -45,7 +46,7 @@ export function AppDashboard() {
   const meetings = useQuery(api.meetings.myMeetings);
   const myTasks = useQuery(api.tasks.myTasks);
   const filesData = useQuery(api.files.myFiles);
-  const presenceAll = useQuery(api.users.presenceAll);
+  const presenceAll = useSoftQuery(api.users.presenceAll);
   const setTaskStatus = useMutation(api.tasks.setStatus);
 
   const presenceMap = useMemo(() => {

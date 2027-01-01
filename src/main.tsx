@@ -137,11 +137,23 @@ function shortError(msg: string): string {
   return msg.split("\n")[0].replace(/^\[CONVEX [^\]]*\]\s*(\[Request ID: [^\]]*\]\s*)?/, "").replace(/^(Server Error\s*)?Uncaught Error:\s*/, "").slice(0, 200);
 }
 
+/** The Convex function that failed, e.g. "conversations:list", so the error screen says where it came from. */
+function failedFunction(msg: string): string {
+  return msg.match(/\[CONVEX [QMA]\(([^)]+)\)\]/)?.[1] ?? "";
+}
+
+/** A passing server failure (busy, timed out, restarting): trying again usually works. */
+function isTransientServerError(msg: string): boolean {
+  return /\[CONVEX [QMA]\(|Server Error|timed out|OptimisticConcurrency|Too many concurrent/i.test(msg);
+}
+
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
-  { hasError: boolean; errorMsg: string; isConvexDown: boolean }
+  { hasError: boolean; errorMsg: string; isConvexDown: boolean; retrying: boolean }
 > {
-  state = { hasError: false, errorMsg: "", isConvexDown: false };
+  state = { hasError: false, errorMsg: "", isConvexDown: false, retrying: false };
+  private tries: number[] = [];
+  private timer: number | undefined;
   static getDerivedStateFromError(err: Error) {
     return {
       hasError: true,
@@ -150,11 +162,38 @@ class RootErrorBoundary extends React.Component<
     };
   }
   componentDidCatch(err: Error, info: React.ErrorInfo) {
-    console.error("[SHINE] Runtime error:", err, info?.componentStack);
+    const msg = err?.message ?? String(err);
+    console.error("[SHINE] Runtime error:", failedFunction(msg) || "(app)", err, info?.componentStack);
     // a server restart or update is over in seconds: try again by itself
-    if (isConvexOfflineError(err)) setTimeout(() => window.location.reload(), 8000);
+    if (isConvexOfflineError(err)) { setTimeout(() => window.location.reload(), 8000); return; }
+    // a query that failed once on a busy server: show Shine again after a moment, quietly, up to 3 times a minute,
+    // then start the page again once; only an error that keeps coming back shows this screen
+    if (isTransientServerError(msg)) {
+      const now = Date.now();
+      this.tries = [...this.tries.filter((t) => now - t < 60_000), now];
+      if (this.tries.length <= 3) {
+        this.setState({ retrying: true });
+        this.timer = window.setTimeout(() => this.setState({ hasError: false, errorMsg: "", retrying: false }), 1500 * this.tries.length);
+      } else if (reloadOnce(`server error in ${failedFunction(msg) || "a query"}`)) {
+        this.setState({ retrying: true });
+      } else {
+        this.setState({ retrying: false });
+        // the screen stays only while the server keeps failing: look again every 10 seconds
+        this.timer = window.setTimeout(() => { this.tries = []; this.setState({ hasError: false, errorMsg: "", retrying: false }); }, 10_000);
+      }
+    }
+  }
+  componentWillUnmount() {
+    window.clearTimeout(this.timer);
   }
   render() {
+    if (this.state.hasError && this.state.retrying) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+          <span className="inline-flex items-center gap-2"><span className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" /> Loading…</span>
+        </div>
+      );
+    }
     if (this.state.hasError) {
       if (this.state.isConvexDown) {
         return (
@@ -197,7 +236,10 @@ class RootErrorBoundary extends React.Component<
                 SHINE encountered an unexpected error. Please try refreshing the page.
               </p>
               {this.state.errorMsg && (
-                <p className="mt-3 break-words rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{shortError(this.state.errorMsg)}</p>
+                <p className="mt-3 break-words rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+                  {shortError(this.state.errorMsg)}
+                  {failedFunction(this.state.errorMsg) && <span className="block opacity-70">in {failedFunction(this.state.errorMsg)}</span>}
+                </p>
               )}
             </div>
             <button
