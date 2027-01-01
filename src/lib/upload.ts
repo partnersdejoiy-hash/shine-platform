@@ -135,9 +135,11 @@ export async function probeSelfHostedStorage(timeoutMs = 2500): Promise<{
       headers: { Accept: "application/json" },
     });
     clearTimeout(timer);
-    const body = await res.json().catch(() => ({}));
+    // a web server that answers every path with the app's page is not a storage API
+    const isJson = (res.headers.get("content-type") ?? "").includes("json");
+    const body = isJson ? await res.json().catch(() => ({})) : {};
     return {
-      ok: res.ok && body.ok !== false,
+      ok: res.ok && isJson && body.ok !== false,
       detail: body.detail ?? (res.ok ? "reachable" : `HTTP ${res.status}`),
       latencyMs: Math.round(performance.now() - startedAt),
     };
@@ -201,28 +203,16 @@ export async function uploadFile(
     if (selfHosted && selfHosted.storageId) return selfHosted;
   }
 
-  // 2) Fallback: Convex cloud storage (protocol: POST with raw body).
-  const uploadUrl = await generateUploadUrl();
-  const storageId = await new Promise<string>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", uploadUrl);
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    xhr.timeout = 120_000;
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        const body = xhr.responseText ? JSON.parse(xhr.responseText) : {};
-        resolve(body.storageId ?? body.id ?? xhr.responseText);
-      } else {
-        reject(new Error(`Upload failed (${xhr.status})`));
-      }
-    };
-    xhr.onerror = () => reject(new Error("Upload failed"));
-    xhr.ontimeout = () => reject(new Error("Upload timed out — the storage backend is unreachable"));
-    xhr.send(file);
-  });
+  // 2) Convex storage (protocol: POST with raw body). Big files on slow phones take minutes, so there
+  // is no fixed time limit: the upload is only given up when nothing has moved for a minute. One retry.
+  let storageId = "";
+  for (let attempt = 0; !storageId; attempt++) {
+    try {
+      storageId = await postToConvex(await generateUploadUrl(), file, onProgress);
+    } catch (e) {
+      if (attempt >= 1 || (e instanceof Error && /too large|413/i.test(e.message))) throw e;
+    }
+  }
   return {
     storageId,
     name: file.name,
@@ -230,6 +220,41 @@ export async function uploadFile(
     size: file.size,
     kind: kindFor(file.type, file.name),
   };
+}
+
+function postToConvex(uploadUrl: string, file: File, onProgress?: (pct: number) => void): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let lastMove = Date.now();
+    const watch = setInterval(() => {
+      if (Date.now() - lastMove > 60_000) xhr.abort();
+    }, 5_000);
+    const finish = () => clearInterval(watch);
+    xhr.open("POST", uploadUrl);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => {
+      lastMove = Date.now();
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      finish();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const body = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+          resolve(body.storageId ?? body.id ?? xhr.responseText);
+        } catch {
+          reject(new Error("Upload failed"));
+        }
+      } else if (xhr.status === 413) {
+        reject(new Error(`${file.name} is too large to share here (the server took ${Math.round(file.size / 1048576)} MB as too much).`));
+      } else {
+        reject(new Error(`Upload failed (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => { finish(); reject(new Error("Network error")); };
+    xhr.onabort = () => { finish(); reject(new Error("The upload stalled: check your connection and try again.")); };
+    xhr.send(file);
+  });
 }
 
 /** Voice recording → upload helper. */
